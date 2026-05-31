@@ -18,3 +18,4 @@
 | [competitive-analysis-reference.md](competitive-analysis-reference.md) | Anthropic competitive-analysis skill 参考译文：9步分析工作流、护城河框架、●●●评级系统 |
 | [analysis-philosophy.md](analysis-philosophy.md) | 分析哲学：定性优先于定量、验证的多解性、空白与盲区原则、美学判断、对工作流的意义 |
 | [cross-verification.md](cross-verification.md) | 交叉验证方法论：同业/上下游关联验证，多证据链方法，待个股覆盖量起来后落地 |
+| [hallucination-patterns.md](hallucination-patterns.md) | Subagent幻觉模式：已记录的数字错误类型、识别信号、模型选择建议 |

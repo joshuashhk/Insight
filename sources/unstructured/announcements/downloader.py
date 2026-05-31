@@ -68,7 +68,7 @@ class AnnouncementDownloader:
             date = ann.get("date", "")[:10]
 
             # 跳过摘要、更正、取消、英文版、审计报告、督导报告、说明会通知、问询函等
-            if any(skip in link_text for skip in ["摘要", "更正", "取消", "英文", "已取消", "附录", "披露", "审计", "会计师", "督导", "提示性公告", "更新", "说明会", "问询", "补充", "监事会", "工作函", "书面确认意见"]):
+            if any(skip in link_text for skip in ["摘要", "更正", "取消", "英文", "已取消", "附录", "披露", "审计", "会计师", "督导", "提示性公告", "说明会", "问询", "补充", "监事会", "工作函", "书面确认意见", "管理办法"]):
                 continue
 
             # 跳过未来日期（API可能返回预期数据）
@@ -82,7 +82,7 @@ class AnnouncementDownloader:
             # 年报（只要A股主报告，排除H股/港股）
             if "fs" in types or "fs_full" in types:
                 if ("年度报告" in link_text or "年报" in link_text) and "半年" not in link_text:
-                    if "季度" not in link_text and "H股" not in link_text and not re.search(r'港股(?!份)', link_text):
+                    if "季度" not in link_text and "H股" not in link_text and "募集说明书" not in link_text and "保荐书" not in link_text and "年报更新" not in link_text and "说明" not in link_text and not re.search(r'港股(?!份)', link_text):
                         result["annual_reports"].append(ann)
 
             # 中报（排除H股/港股）
@@ -287,7 +287,8 @@ class AnnouncementDownloader:
         if ("年度报告" in title or "年报" in title) and "半年" not in title:
             # 年报: 仅用年份匹配，category过滤已限定为年报类；
             # 不加"年度报告"或"年报"关键词，因为两者互不为子串
-            year_match = re.search(r'(\d{4})', title)
+            # 必须匹配"YYYY年"，避免标题前缀的股票代码（如"688050"）被误匹配为年份
+            year_match = re.search(r'(\d{4})年', title)
             if year_match:
                 keywords.append(year_match.group(1))
             cat = "annual_report"
