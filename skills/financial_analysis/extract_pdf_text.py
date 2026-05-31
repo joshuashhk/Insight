@@ -47,7 +47,7 @@ IPO_PROSPECTUS_SECTIONS = {
         "description": "各类风险提示"
     },
     "业务与技术": {
-        "keywords": ["业务与技术", "发行人业务"],
+        "keywords": ["业务与技术", "业务和技术", "发行人业务"],
         "description": "核心业务描述、竞争优势、行业地位"
     },
     "募集资金运用": {
@@ -194,18 +194,22 @@ class PDFExtractor:
         """
         toc_entries = []
         # 匹配格式: 第X节/第X章/第X部分 标题 ... 页码
-        toc_pattern = re.compile(r'(第[一二三四五六七八九十百]+[节章部]\s*[^\.\s…\d]+?)[\.\s…]+(\d+)')
+        toc_pattern = re.compile(r'(第[一二三四五六七八九十百]+[节章部]\s*[^\.\s…\d]+?)[-\.\s…]+(\d+)')
 
-        with pdfplumber.open(self.pdf_path) as pdf:
+        def _extract_from_pages(pdf, page_indices):
+            """从指定页面列表提取目录条目"""
+            entries = []
             total_pages = len(pdf.pages)
-            for i in range(min(20, len(pdf.pages))):
+            for i in page_indices:
                 text = pdf.pages[i].extract_text() or ""
                 # 合并跨行的页码（如 "... 1\n0" → "... 10"）
-                # 仅当合并后数字不超过总页数时才合并，避免误合页脚页码
+                # 仅当前一行以单数字结尾且当前行也是单数字时才合并，避免误合页脚页码
                 lines = text.split('\n')
                 merged_lines = []
                 for line in lines:
-                    if merged_lines and re.match(r'^\d$', line.strip()):
+                    if (merged_lines
+                        and re.match(r'^\d$', line.strip())
+                        and re.search(r'(?<!\d)\d$', merged_lines[-1].rstrip())):
                         candidate = merged_lines[-1] + line.strip()
                         last_num = re.search(r'(\d+)$', candidate)
                         if last_num and int(last_num.group(1)) <= total_pages:
@@ -219,11 +223,37 @@ class PDFExtractor:
                 for title, page_num in matches:
                     title_clean = re.sub(r'\s+', ' ', title.strip())
                     # 去重
-                    if not any(e["title"] == title_clean for e in toc_entries):
-                        toc_entries.append({
+                    if not any(e["title"] == title_clean for e in entries):
+                        entries.append({
                             "title": title_clean,
                             "page": int(page_num)
                         })
+            return entries
+
+        with pdfplumber.open(self.pdf_path) as pdf:
+            scan_range = range(min(20, len(pdf.pages)))
+
+            # 优先策略：找到包含"目录"标题的页，只从那几页提取
+            # 避免将前言/重要提示里的章节引用误识别为目录条目
+            toc_pages = []
+            for i in scan_range:
+                text = pdf.pages[i].extract_text() or ""
+                lines = [l.strip() for l in text.split('\n') if l.strip()]
+                # "目录"单独成行（允许前后有少量字符）
+                if any(re.match(r'^目\s*录$', l) for l in lines):
+                    toc_pages.append(i)
+                    # 目录可能跨多页，顺带纳入后两页
+                    for j in range(1, 3):
+                        if i + j < len(pdf.pages):
+                            toc_pages.append(i + j)
+                    break
+
+            if toc_pages:
+                toc_entries = _extract_from_pages(pdf, toc_pages)
+
+            # Fallback：未找到目录页时，扫描全部前20页
+            if not toc_entries:
+                toc_entries = _extract_from_pages(pdf, scan_range)
 
         return toc_entries
 
@@ -289,63 +319,45 @@ class PDFExtractor:
 
         start_page = toc[target_idx]["page"] - 1  # 转为0索引
 
-        # 校验起始页码是否合理（不超过总页数）
         with pdfplumber.open(self.pdf_path) as pdf:
             total_pages = len(pdf.pages)
         if start_page >= total_pages:
-            return None  # 目录页码异常，回退到关键词搜索
+            raise RuntimeError(
+                f"目录起始页码异常：start={start_page+1} 超过总页数 {total_pages}。PDF={self.pdf_path}"
+            )
 
-        # 结束页为下一章节的开始页
-        if target_idx + 1 < len(toc):
-            end_page = toc[target_idx + 1]["page"]
-            # 如果结束页码也异常，使用默认范围
-            if end_page > total_pages:
-                end_page = min(start_page + 50, total_pages)
-        else:
-            end_page = min(start_page + 50, total_pages)
+        if target_idx + 1 >= len(toc):
+            # 目录最后一条：章节延续至文档末
+            return (start_page, total_pages)
+
+        end_page = toc[target_idx + 1]["page"]
+        if end_page > total_pages:
+            raise RuntimeError(
+                f"目录结束页码异常：end={end_page} 超过总页数 {total_pages}。PDF={self.pdf_path}"
+            )
 
         return (start_page, end_page)
 
-    def find_section_pages(self, section_name: str) -> Optional[Tuple[int, int]]:
+    def find_section_pages(self, section_name: str) -> Tuple[int, int]:
         """
-        查找章节的页码范围
-
-        Args:
-            section_name: 章节名称
-
-        Returns:
-            (start_page, end_page) 或 None
+        通过目录查找章节页码范围；定位失败直接抛异常，交由人工处理。
         """
         if section_name not in self.sections_config:
-            print(f"未知章节: {section_name}")
-            return None
+            raise ValueError(f"未知章节: {section_name}")
 
         config = self.sections_config[section_name]
         keywords = config.get("keywords", [section_name])
 
-        # 优先通过目录查找
         result = self.find_section_by_toc(keywords)
-        if result:
-            return result
-
-        # Fallback: 逐页搜索关键词（跳过前5页目录区域）
-        with pdfplumber.open(self.pdf_path) as pdf:
-            start_page = None
-            for i, page in enumerate(pdf.pages):
-                if i < 5:
-                    continue
-                text = page.extract_text() or ""
-                for kw in keywords:
-                    if kw in text and "第" in text and ("节" in text or "章" in text):
-                        start_page = i
-                        break
-                if start_page is not None:
-                    break
-
-            if start_page is not None:
-                return (start_page, min(start_page + 50, len(pdf.pages)))
-
-        return None
+        if result is None:
+            raise RuntimeError(
+                f"章节定位失败 ({section_name})：目录中未找到匹配。PDF={self.pdf_path}"
+            )
+        if result[1] <= result[0]:
+            raise RuntimeError(
+                f"章节定位失败 ({section_name})：目录页码范围异常 {result}。PDF={self.pdf_path}"
+            )
+        return result
 
     def extract_section(self, section_name: str) -> Optional[str]:
         """
@@ -358,10 +370,6 @@ class PDFExtractor:
             Markdown格式的章节文本 或 None
         """
         page_range = self.find_section_pages(section_name)
-        if page_range is None:
-            print(f"未找到章节: {section_name}")
-            return None
-
         print(f"章节 '{section_name}' 位于页面 {page_range[0]+1} - {page_range[1]}")
         text = self.extract_all_text(page_range)
 

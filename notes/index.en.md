@@ -18,5 +18,6 @@
 | [competitive-analysis-reference.md](competitive-analysis-reference.md) | Anthropic competitive-analysis skill reference: 9-step workflow, moat framework |
 | [analysis-philosophy.md](analysis-philosophy.md) | Analysis philosophy: qualitative over quantitative, blind spots principle, aesthetic judgment |
 | [cross-verification.md](cross-verification.md) | Cross-verification methodology: peer/upstream validation, multi-evidence-chain approach |
+| [hallucination-patterns.md](hallucination-patterns.md) | Subagent hallucination patterns: recorded error types, detection signals, model selection guidance |
 
 Note: Individual notes are written in Chinese.

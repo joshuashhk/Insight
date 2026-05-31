@@ -206,7 +206,9 @@ class CninfoClient:
                 continue
 
             # 排除非年报本体（标题含年份但不是年报本身）
-            if any(ex in title for ex in ["书面确认意见", "审核意见", "督导", "问询", "更正", "补充"]):
+            # 注意："更正后"是更正后的正式版本，不应排除；排除的是"更正公告"类型
+            if any(ex in title for ex in ["书面确认意见", "审核意见", "督导", "问询", "补充"]) or \
+               re.search(r'更正(?!后)', title):
                 continue
 
             # 检查所有关键词是否都在标题中
